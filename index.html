@@ -232,6 +232,7 @@ textarea#bk,textarea#rs{font-size:11.5px;font-family:ui-monospace,Menlo,monospac
 .sheet.tx{padding-bottom:0}
 .sticky-actions{position:sticky;bottom:0;background:var(--surface);padding:10px 0 calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);display:flex;gap:10px;z-index:2}
 .sticky-actions .btn{flex:1}
+.fl{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}.fl:first-of-type{border-top:0}.fl.end{border-top:2px solid var(--ink);font-weight:800;margin-top:2px}.flsum{margin:8px 0 10px;font-weight:700}
 </style>
 </head>
 <body>
@@ -305,7 +306,7 @@ function sumType(tx,type){return tx.filter(function(t){return t.type===type;}).r
 
 /* ---------- state ---------- */
 var S=load();
-var V={tab:'home',month:monthKey(new Date()),day:null,repTab:'analysis',calOpen:false,homeView:'day',searchOpen:false,chartMode:'day',sheet:null,splitOpen:null,sf:null,confirm:null,pTab:'udhar',showSettled:false,q:'',undo:null};
+var V={tab:'home',month:monthKey(new Date()),day:null,repTab:'analysis',calOpen:false,showSav:false,homeView:'day',searchOpen:false,chartMode:'day',sheet:null,splitOpen:null,sf:null,confirm:null,pTab:'udhar',showSettled:false,q:'',undo:null};
 
 function blank(){
   return {sample:false,accounts:[{id:'cash',name:'Cash',type:'asset',open:0},{id:'bank',name:'Bank account',type:'asset',open:0},{id:'card',name:'Credit card',type:'liability',open:0}],
@@ -364,10 +365,32 @@ function balances(){
   return b;
 }
 function totals(){
-  var b=balances(),as=0,li=0;
-  S.accounts.forEach(function(a){if(a.type==='asset')as+=b[a.id];else li+=-b[a.id];});
-  return {b:b,assets:as,owed:li,net:as-li};
+  var b=balances(),as=0,li=0,sv=0;
+  S.accounts.forEach(function(a){if(a.saving)sv+=b[a.id];else if(a.type==='asset')as+=b[a.id];else li+=-b[a.id];});
+  return {b:b,assets:as,owed:li,net:as-li,saved:sv};
 }
+function accById(id){return S.accounts.filter(function(x){return x.id===id;})[0];}
+function isVis(id){var a=accById(id);return !!a&&!a.saving;}
+/* every change to the visible (non-savings) balance */
+function flowEvents(){
+  var out=[];
+  S.tx.forEach(function(t){
+    if(t.type==='income'){if(isVis(t.acc))out.push({date:t.date,kind:'income',amt:t.amount});}
+    else if(t.type==='expense'){if(isVis(t.acc))out.push({date:t.date,kind:'expense',amt:-t.amount});}
+    else{var f=isVis(t.acc),o=isVis(t.to);
+      if(f&&!o&&accById(t.to))out.push({date:t.date,kind:'saved',amt:-t.amount});
+      else if(!f&&o&&accById(t.acc))out.push({date:t.date,kind:'saved',amt:t.amount});}
+  });
+  loanEvents().forEach(function(e){if(isVis(e.acc))out.push({date:e.date,kind:'loan',amt:e.sign*e.amt});});
+  return out;
+}
+function monthFlow(mk){
+  var open=0,f={income:0,expense:0,saved:0,loan:0},first=mk+'-01',last=mk+'-31';
+  S.accounts.forEach(function(a){if(!a.saving)open+=a.open;});
+  flowEvents().forEach(function(e){if(e.date<first)open+=e.amt;else if(e.date<=last)f[e.kind]+=e.amt;});
+  return {open:open,income:f.income,expense:f.expense,saved:f.saved,loan:f.loan,close:open+f.income+f.expense+f.saved+f.loan};
+}
+function sv(n){return V.showSav?money(n):'\u20B9 \u2022\u2022\u2022\u2022';}
 function accName(id){var a=S.accounts.filter(function(x){return x.id===id;})[0];return a?a.name:'Deleted account';}
 function catColor(name){
   if(!name)return 'var(--ink2)';
@@ -392,7 +415,7 @@ function monthBar(){
 }
 function txRow(t){
   var amt,cls,title,sub;
-  if(t.type==='transfer'){title='Transfer';sub=esc(accName(t.acc))+' → '+esc(accName(t.to));amt=money(t.amount);cls='';}
+  if(t.type==='transfer'){var sa=(accById(t.acc)||{}).saving,sb=(accById(t.to)||{}).saving;title=(sb&&!sa)?'Moved to savings':(sa&&!sb)?'Taken from savings':'Transfer';sub=esc(accName(t.acc))+' → '+esc(accName(t.to));amt=(sa||sb)?sv(t.amount):money(t.amount);cls='';}
   else{title=esc(t.cat);sub=esc(accName(t.acc));amt=(t.type==='income'?'+':'−')+'₹'+inr(t.amount);cls=t.type==='income'?'inc':'exp';}
   if(t.note)sub+=' · '+esc(t.note);
   if(t.auto)sub+=' · monthly repeat';
@@ -417,10 +440,9 @@ function netSeries(mk){
   if(mk>nowMk)return null;
   var last=(mk===nowMk)?new Date().getDate():new Date(p[0],p[1],0).getDate();
   var delta={},base=0,first=mk+'-01';
-  S.accounts.forEach(function(a){base+=a.open;});
+  S.accounts.forEach(function(a){if(!a.saving)base+=a.open;});
   function add(d,v){delta[d]=(delta[d]||0)+v;}
-  S.tx.forEach(function(t){if(t.type==='income')add(t.date,t.amount);else if(t.type==='expense')add(t.date,-t.amount);});
-  loanEvents().forEach(function(e){add(e.date,e.sign*e.amt);});
+  flowEvents().forEach(function(e){add(e.date,e.amt);});
   var run=base;Object.keys(delta).forEach(function(d){if(d<first)run+=delta[d];});
   var start=run,pts=[];
   for(var d=1;d<=last;d++){run+=delta[mk+'-'+pad(d)]||0;pts.push(run);}
@@ -476,13 +498,27 @@ function rHome(){
   }
   var attn=att.length?'<div class="card attn"><div class="sumrows">'+att.map(function(x){return '<div class="sumline">'+catIcon(x.ic,x.c||'var(--accent)')+'<div><p>'+x.h+'</p><button class="btn sm '+x.k+'" data-act="'+x.a+'">'+x.b+'</button></div></div>';}).join('')+'</div></div>':'';
   var search=V.searchOpen?'<div class="card" style="padding:12px 14px"><div class="field"><label class="label" for="q">Search all records</label><input id="q" type="search" data-q="1" value="'+esc(V.q)+'" placeholder="Name, category, account or amount" autocomplete="off"></div></div>':'';
-  var pills=S.accounts.map(function(a){var v=T.b[a.id];return '<button class="pill" data-act="goacc"><span class="pn">'+esc(a.name)+'</span><span class="pv num '+(v<0?'exp':'')+'">'+money(v)+'</span></button>';}).join('');
+  var pills=S.accounts.filter(function(a){return !a.saving;}).map(function(a){var v=T.b[a.id];return '<button class="pill" data-act="goacc"><span class="pn">'+esc(a.name)+'</span><span class="pv num '+(v<0?'exp':'')+'">'+money(v)+'</span></button>';}).join('');
   var hero='<div class="card hero"><div class="label">Total balance</div><div class="big num '+(T.net<0?'exp':'')+'">'+money(T.net)+'</div><div class="sub num"><span>Assets '+money(T.assets)+'</span><span>Owed '+money(T.owed)+'</span>'+(LT.recv>0?'<span>Loans to receive '+money(LT.recv)+'</span>':'')+'</div><div class="accs">'+pills+'</div>'+sparkHTML(mk)+'</div>';
-  var stats='<div class="stats"><div class="stat"><div class="label">Income</div><div class="v inc num">'+money(inc)+'</div></div><div class="stat"><div class="label">Expense</div><div class="v exp num">'+money(exp)+'</div></div><div class="stat"><div class="label">Balance</div><div class="v num '+(inc-exp<0?'exp':'')+'">'+money(inc-exp)+'</div></div></div>';
+  var stats='<div class="stats"><div class="stat"><div class="label">Income</div><div class="v inc num">'+money(inc)+'</div></div><div class="stat"><div class="label">Expense</div><div class="v exp num">'+money(exp)+'</div></div><div class="stat"><div class="label">Income \u2212 expense</div><div class="v num '+(inc-exp<0?'exp':'')+'">'+money(inc-exp)+'</div></div></div>';
   var calCard='<div class="card"><div class="cal'+(V.calOpen?'':' wk')+'">'+cal+'</div><div class="calfoot"><button class="btn ghost sm" data-act="togcal">'+(V.calOpen?'Show week only':'Show full month')+'</button></div></div>';
   var rb=recordsBlock(),searching=!!(V.q||'').trim(),dayLbl=sel?(sel===td?'Today':fmtDay(sel)):'Today';
   var recCard='<div class="card"><div class="seg" id="recseg" role="group" aria-label="Records shown" style="margin-bottom:12px"'+(searching?' hidden':'')+'><button class="'+(sel?'on':'')+'" data-act="viewday">'+esc(dayLbl)+'</button><button class="'+(sel?'':'on')+'" data-act="viewmonth">Whole month</button></div><h2 id="rtitle">'+esc(rb.title)+'</h2><div class="rows" id="reclist">'+rb.html+'</div></div>';
-  return search+attn+hero+monthBar()+stats+calCard+recCard;
+  return search+attn+hero+monthBar()+flowCard(mk)+stats+calCard+recCard;
+}
+function flowCard(mk){
+  var F=monthFlow(mk),d=F.close-F.open,has=F.income||F.expense||F.saved||F.loan;
+  if(mk>monthKey(new Date())&&!has)return '';
+  function line(l,v,cls,masked){return '<div class="fl"><span>'+l+'</span><b class="num '+cls+'">'+(masked?sv(v):(v>0?'+':v<0?'\u2212':'')+'\u20B9'+inr(v))+'</b></div>';}
+  var hasSav=S.accounts.some(function(a){return a.saving;});
+  return '<div class="card"><h2>How your money moved in '+esc(MONTHS[+mk.split('-')[1]-1])+'</h2>'+
+    '<div class="fl"><span>Start of month</span><b class="num">'+money(F.open)+'</b></div>'+
+    line('Income',F.income,'inc')+line('Expenses',F.expense,'exp')+
+    (F.loan?line('Loans given or received',F.loan,F.loan<0?'exp':'inc'):'')+
+    (F.saved?line(F.saved<0?'Moved to savings':'Taken from savings',F.saved,'',true):'')+
+    '<div class="fl end"><span>End of month</span><b class="num '+(F.close<0?'exp':'')+'">'+money(F.close)+'</b></div>'+
+    '<p class="flsum '+(d<0?'exp':'inc')+'">'+(d===0?'No change this month.':(d>0?'You gained ':'You lost ')+'\u20B9'+inr(d)+' this month.')+'</p>'+
+    (hasSav&&F.saved?'<button class="btn ghost sm" data-act="togsav">'+(V.showSav?'Hide savings amounts':'Show savings amounts')+'</button>':'')+'</div>';
 }
 function recordsBlock(){
   var mk=V.month,m=+mk.split('-')[1],q=(V.q||'').trim().toLowerCase(),all=S.tx.concat(loanEvents()),list,title,day=null,td=today();
@@ -598,7 +634,7 @@ function rBudget(){
 function rAnalysis(){
   var mk=V.month,tx=S.tx.filter(function(t){return t.date.slice(0,7)===mk;});
   var inc=sumType(tx,'income'),exp=sumType(tx,'expense'),bal=inc-exp,T=totals();
-  var accItems=S.accounts.filter(function(a){return T.b[a.id]>0;}).map(function(a,i){return {name:a.name,value:T.b[a.id],color:PAL[i%PAL.length]};});
+  var accItems=S.accounts.filter(function(a){return !a.saving&&T.b[a.id]>0;}).map(function(a,i){return {name:a.name,value:T.b[a.id],color:PAL[i%PAL.length]};});
   return monthBar()+rSummary(mk,tx,inc,exp)+'<div class="donuts">'+
     donut('Income and expense',[{name:'Income',value:inc,color:'var(--income)'},{name:'Expense',value:exp,color:'var(--expense)'}],'Balance',(bal<0?'−':'')+'₹'+short(bal))+
     donut('Expense by category',byCat(tx,'expense'),'Expense','₹'+short(exp))+
@@ -606,7 +642,7 @@ function rAnalysis(){
     donut('Balance by account',accItems,'Assets','₹'+short(T.assets))+'</div>';
 }
 function acctList(type,label,total,T){
-  var list=S.accounts.filter(function(a){return a.type===type;});
+  var list=S.accounts.filter(function(a){return a.type===type&&!a.saving;});
   var rows=list.map(function(a){
     var v=type==='asset'?T.b[a.id]:-T.b[a.id];
     return '<button class="acctrow" data-act="acctedit" data-id="'+a.id+'"><span class="n">'+esc(a.name)+'</span><span class="num '+(type==='asset'?'':'exp')+'">'+money(v)+'</span></button>';
@@ -617,7 +653,14 @@ function rAccounts(){
   var T=totals();
   return '<div class="card"><div class="nw"><div><div class="label">Assets</div><div class="v '+(T.assets<0?'exp':'inc')+' num">'+money(T.assets)+'</div></div><div><div class="label">Liabilities</div><div class="v exp num">'+money(T.owed)+'</div></div><div><div class="label">Net worth</div><div class="v num '+(T.net<0?'exp':'')+'">'+money(T.net)+'</div></div></div></div>'+
     acctList('asset','Assets',T.assets,T)+acctList('liability','Liabilities',T.owed,T)+
-    '<button class="btn block" data-act="acctnew">Add account</button>';
+    savingsCard(T)+'<button class="btn block" data-act="acctnew">Add account</button>';
+}
+function savingsCard(T){
+  var list=S.accounts.filter(function(a){return a.saving;});
+  if(!list.length)return '<div class="card"><h2>Savings</h2><div class="empty">Money you put here is kept out of your total balance and out of the Home screen. Create a savings account, then move money into it with a transfer.</div><button class="btn block" data-act="savenew">Create savings account</button></div>';
+  var rows=list.map(function(a){return '<button class="acctrow" data-act="acctedit" data-id="'+a.id+'"><span class="n">'+esc(a.name)+'</span><span class="num">'+sv(T.b[a.id])+'</span></button>';}).join('');
+  return '<div class="card"><div class="rhead"><h2 style="margin:0">Savings (hidden)</h2><button class="btn ghost sm" data-act="togsav">'+(V.showSav?'Hide':'Show')+'</button></div>'+rows+
+    '<div class="actions" style="margin-top:10px"><button class="btn" data-act="tosave">Add to savings</button><button class="btn ghost" data-act="fromsave">Take out</button></div></div>';
 }
 function dataCard(){
   return '<div class="card"><h2>Your data</h2>'+
@@ -745,8 +788,8 @@ function numPad(){
     return '<button type="button" data-act="key" data-k="'+k+'" aria-label="'+(k==='del'?'Delete':k==='.'?'Decimal point':k)+'">'+(k==='del'?icon('Backspace'):k)+'</button>';
   }).join('')+'</div>';
 }
-function accChips(sel,act){
-  return '<div class="chips">'+S.accounts.map(function(a){return '<button type="button" class="chip'+(a.id===sel?' on':'')+'" data-act="'+act+'" data-id="'+a.id+'" aria-pressed="'+(a.id===sel)+'">'+esc(a.name)+'</button>';}).join('')+'</div>';
+function accChips(sel,act,all){
+  return '<div class="chips">'+S.accounts.filter(function(a){return all||!a.saving;}).map(function(a){return '<button type="button" class="chip'+(a.id===sel?' on':'')+'" data-act="'+act+'" data-id="'+a.id+'" aria-pressed="'+(a.id===sel)+'">'+esc(a.name)+'</button>';}).join('')+'</div>';
 }
 function txSheet(){
   var s=V.sheet,isT=s.type==='transfer',k={expense:'e',income:'i',transfer:'t'}[s.type],n=new Date();
@@ -760,7 +803,7 @@ function txSheet(){
     }).join('')+'</div></div>';
   }
   var fa=fmtAmt(s.amount);
-  var amt='<div class="amtd '+k+'" role="status" aria-label="Amount"><span class="cur">₹</span><span class="val'+(fa.ph?' ph':'')+'" id="f-amtv">'+esc(fa.t)+'</span></div>';
+  var amt='<label class="amt '+k+'"><span>₹</span><input id="f-amt" data-bind="sheet.amount" inputmode="decimal" autocomplete="off" aria-label="Amount" placeholder="0" value="'+esc(s.amount)+'"></label>';
   var cats='';
   if(!isT){
     cats='<div class="field"><span class="label">Category</span><div class="cats">'+S.cats[s.type].map(function(c){
@@ -768,13 +811,13 @@ function txSheet(){
     }).join('')+'<button type="button" class="cat" data-act="newcat">'+catIcon('Plus','var(--accent)',40)+'<span class="lb">New</span></button></div>'+
       (s.newCat?'<div class="newcat" style="margin-top:8px"><input id="f-newcat" aria-label="New category name" placeholder="Category name"><button type="button" class="btn" data-act="addcat">Add</button></div>':'')+'</div>';
   }
-  var accs=isT?'<div class="field"><span class="label">From</span>'+accChips(s.acc,'accsel')+'</div><div class="field"><span class="label">To</span>'+accChips(s.to,'accto')+'</div>'
+  var accs=isT?'<div class="field"><span class="label">From</span>'+accChips(s.acc,'accsel',true)+'</div><div class="field"><span class="label">To</span>'+accChips(s.to,'accto',true)+'</div>'
     :'<div class="field"><span class="label">'+(s.type==='income'?'Received in':'Paid from')+'</span>'+accChips(s.acc,'accsel')+'</div>';
   var showDate=s.showDate||(s.date!==td&&s.date!==yd);
   var date='<div class="field"><span class="label">Date</span><div class="chips"><button type="button" class="chip'+(s.date===td?' on':'')+'" data-act="dateset" data-v="today">Today</button><button type="button" class="chip'+(s.date===yd?' on':'')+'" data-act="dateset" data-v="yest">Yesterday</button><button type="button" class="chip'+(showDate?' on':'')+'" data-act="dateset" data-v="pick">Pick a date</button></div>'+
     (showDate?'<input id="f-date" type="date" aria-label="Date" data-bind="sheet.date" value="'+esc(s.date)+'" style="margin-top:8px">':'')+'</div>';
   return '<div class="scrim" data-act="closesheet"></div><div class="sheet tx" role="dialog" aria-modal="true" aria-label="'+(s.id?'Edit record':'Add record')+'"><div class="grab"></div>'+
-    '<div class="seg" role="group" aria-label="Record type">'+seg+'</div>'+rec+amt+numPad()+cats+accs+
+    '<div class="seg" role="group" aria-label="Record type">'+seg+'</div>'+rec+amt+cats+accs+
     '<div class="field"><label class="label" for="f-note">'+(s.type==='expense'?'Spent at':s.type==='income'?'Received from':'Note')+'</label><input id="f-note" data-bind="sheet.note" value="'+esc(s.note)+'" placeholder="'+(s.type==='expense'?'Swiggy, D-Mart, petrol pump':s.type==='income'?'Company, client, friend':'Optional')+'"></div>'+
     date+
     (s.id?'':'<div class="field"><button type="button" class="chip'+(s.repeat?' on':'')+'" data-act="togrepeat" aria-pressed="'+(!!s.repeat)+'" style="align-self:flex-start">'+(s.repeat?'✓ ':'')+'Repeat every month</button>'+(s.repeat?'<span class="muted" style="font-size:12.5px">Added again on the same day of every month, starting next month. Short months use the last day.</span>':'')+'</div>')+
@@ -784,7 +827,7 @@ function txSheet(){
 function acctSheet(){
   var s=V.sheet,liab=s.atype==='liability';
   return '<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Account"><div class="grab"></div><h3>'+(s.id?'Edit account':'New account')+'</h3>'+
-    '<div class="seg" role="group" aria-label="Account type"><button type="button" class="'+(!liab?'on':'')+'" data-act="atype" data-t="asset">Asset</button><button type="button" class="'+(liab?'on':'')+'" data-act="atype" data-t="liability">Liability</button></div>'+
+    '<div class="seg" role="group" aria-label="Account type"><button type="button" class="'+(s.atype==='asset'?'on':'')+'" data-act="atype" data-t="asset">Asset</button><button type="button" class="'+(liab?'on':'')+'" data-act="atype" data-t="liability">Liability</button><button type="button" class="'+(s.atype==='saving'?'on':'')+'" data-act="atype" data-t="saving">Savings</button></div>'+
     '<div class="field"><label class="label" for="a-name">Name</label><input id="a-name" data-autofocus data-bind="sheet.name" value="'+esc(s.name)+'" placeholder="'+(liab?'Credit card, loan':'Cash, bank, wallet')+'"></div>'+
     '<div class="field"><label class="label" for="a-open">'+(liab?(s.id?'Opening amount owed (₹)':'Amount owed today (₹)'):(s.id?'Opening balance (₹)':'Balance today (₹)'))+'</label><input id="a-open" data-bind="sheet.open" inputmode="decimal" value="'+esc(s.open)+'" placeholder="0"></div>'+
     '<p class="err" id="sheet-err" role="alert"></p>'+
@@ -1011,6 +1054,10 @@ var A={
   viewmonth:function(){V.homeView='month';V.day=null;renderApp();},
   togcal:function(){V.calOpen=!V.calOpen;renderApp();},
   togsearch:function(){V.searchOpen=!V.searchOpen;if(!V.searchOpen)V.q='';renderApp();if(V.searchOpen){var q=document.getElementById('q');if(q)q.focus();}},
+  togsav:function(){V.showSav=!V.showSav;renderApp();},
+  savenew:function(){V.sheet={kind:'acct',id:null,atype:'saving',name:'Savings',open:''};V.confirm=null;renderSheet();},
+  tosave:function(){var sa=S.accounts.filter(function(a){return a.saving;})[0],fr=S.accounts.filter(function(a){return !a.saving;})[0];if(!sa||!fr)return;openTx(null);V.sheet.type='transfer';V.sheet.acc=fr.id;V.sheet.to=sa.id;V.sheet.noFocus=true;renderSheet();},
+  fromsave:function(){var sa=S.accounts.filter(function(a){return a.saving;})[0],to=S.accounts.filter(function(a){return !a.saving;})[0];if(!sa||!to)return;openTx(null);V.sheet.type='transfer';V.sheet.acc=sa.id;V.sheet.to=to.id;V.sheet.noFocus=true;renderSheet();},
   goloans:function(){V.tab='split';V.pTab='udhar';V.splitOpen=null;renderApp();window.scrollTo(0,0);},
   key:function(el){
     var s=V.sheet,k=el.dataset.k,a=s.amount||'';
@@ -1128,16 +1175,16 @@ var A={
   acctnew:function(){V.sheet={kind:'acct',id:null,atype:'asset',name:'',open:''};V.confirm=null;renderSheet();},
   acctedit:function(el){
     var a=S.accounts.filter(function(x){return x.id===el.dataset.id;})[0];if(!a)return;
-    V.sheet={kind:'acct',id:a.id,atype:a.type,name:a.name,open:String(Math.abs(a.open))};V.confirm=null;renderSheet();
+    V.sheet={kind:'acct',id:a.id,atype:a.saving?'saving':a.type,name:a.name,open:String(Math.abs(a.open))};V.confirm=null;renderSheet();
   },
   atype:function(el){V.sheet.atype=el.dataset.t;V.sheet.noFocus=true;renderSheet();},
   saveacct:function(){
     var s=V.sheet,n=(s.name||'').trim(),o=s.open===''?0:num(s.open);
     if(!n)return err('Give the account a name.');
     if(isNaN(o))return err('Enter the amount as a number.');
-    var val=s.atype==='liability'?-Math.abs(o):Math.abs(o);
-    if(s.id){var a=S.accounts.filter(function(x){return x.id===s.id;})[0];a.name=n;a.type=s.atype;a.open=val;}
-    else S.accounts.push({id:uid(),name:n,type:s.atype,open:val});
+    var sav=s.atype==='saving',val=s.atype==='liability'?-Math.abs(o):Math.abs(o);
+    if(s.id){var a=S.accounts.filter(function(x){return x.id===s.id;})[0];a.name=n;a.type=sav?'asset':s.atype;a.saving=sav;a.open=val;}
+    else S.accounts.push({id:uid(),name:n,type:sav?'asset':s.atype,saving:sav,open:val});
     save();closeSheet();renderApp();toast('Account saved');
   },
   delacct:function(){
