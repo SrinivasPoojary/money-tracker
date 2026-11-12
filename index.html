@@ -369,6 +369,11 @@ function totals(){
   S.accounts.forEach(function(a){if(a.saving)sv+=b[a.id];else if(a.type==='asset')as+=b[a.id];else li+=-b[a.id];});
   return {b:b,assets:as,owed:li,net:as-li,saved:sv};
 }
+function savOpen(dir){
+  var sa=S.accounts.filter(function(a){return a.saving;})[0],fr=S.accounts.filter(function(a){return !a.saving;})[0];
+  if(!sa||!fr)return;
+  V.sheet={kind:'sav',dir:dir,amount:'',acc:accOk((S.prefs||{}).savacc)||fr.id};V.confirm=null;renderSheet();
+}
 function accById(id){return S.accounts.filter(function(x){return x.id===id;})[0];}
 function isVis(id){var a=accById(id);return !!a&&!a.saving;}
 /* every change to the visible (non-savings) balance */
@@ -662,12 +667,24 @@ function savingsCard(T){
   return '<div class="card"><div class="rhead"><h2 style="margin:0">Savings (hidden)</h2><button class="btn ghost sm" data-act="togsav">'+(V.showSav?'Hide':'Show')+'</button></div>'+rows+
     '<div class="actions" style="margin-top:10px"><button class="btn" data-act="tosave">Add to savings</button><button class="btn ghost" data-act="fromsave">Take out</button></div></div>';
 }
+function savSheet(){
+  var s=V.sheet,inn=s.dir==='in',chips=S.accounts.filter(function(a){return !a.saving;}).map(function(a){return '<button type="button" class="chip'+(a.id===s.acc?' on':'')+'" data-act="savacc" data-id="'+a.id+'" aria-pressed="'+(a.id===s.acc)+'">'+esc(a.name)+'</button>';}).join('');
+  return '<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Savings"><div class="grab"></div><h3>'+(inn?'Add to savings':'Take out of savings')+'</h3>'+
+    '<label class="amt '+(inn?'e':'i')+'"><span>\u20B9</span><input id="f-amt" data-autofocus data-bind="sheet.amount" inputmode="decimal" autocomplete="off" aria-label="Amount" placeholder="0" value="'+esc(s.amount)+'"></label>'+
+    '<div class="field"><span class="label">'+(inn?'Take this money from':'Put it back into')+'</span><div class="chips">'+chips+'</div></div>'+
+    '<p class="muted" style="margin:0;font-size:12.5px">'+(inn?'This amount is removed from the account above and hidden in Savings.':'This amount leaves Savings and is added to the account above.')+'</p>'+
+    '<p class="err" id="sheet-err" role="alert"></p><div class="actions"><button class="btn" data-act="savesav">Save</button></div></div>';
+}
 function dataCard(){
   return '<div class="card"><h2>Your data</h2>'+
-    '<div class="actions"><button class="btn ghost" data-act="backup">Copy backup</button><button class="btn danger" data-act="clearall">'+(V.confirm==='clearall'?'Tap again to erase all':'Erase everything')+'</button></div>'+
+    '<div class="actions"><button class="btn" data-act="backupfile">Save backup file</button><button class="btn ghost" data-act="backupshare">Share backup</button></div>'+
+    '<div class="actions" style="margin-top:10px"><label class="btn ghost" for="rfile" style="cursor:pointer">Restore from file</label><button class="btn danger" data-act="clearall">'+(V.confirm==='clearall'?'Tap again to erase all':'Erase everything')+'</button></div>'+
+    '<input id="rfile" type="file" accept=".txt,.json,text/plain,application/json" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-label="Choose a backup file">'+
+    '<details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-weight:600">Use text instead of a file</summary>'+
+    '<div class="actions" style="margin-top:10px"><button class="btn ghost" data-act="backup">Copy backup text</button></div>'+
     '<div class="field" style="margin-top:12px"><label class="label" for="bk">Backup text</label><textarea id="bk" readonly></textarea></div>'+
     '<div class="field" style="margin-top:12px"><label class="label" for="rs">Paste a backup to restore</label><textarea id="rs"></textarea></div>'+
-    '<div class="actions" style="margin-top:10px"><button class="btn ghost" data-act="restore">Restore</button></div></div>';
+    '<div class="actions" style="margin-top:10px"><button class="btn ghost" data-act="restore">Restore</button></div></details></div>';
 }
 function moreRow(ic,title,sub,act){
   return '<button class="acctrow" data-act="'+act+'"><span style="display:flex;align-items:center;gap:12px;min-width:0">'+catIcon(ic,'var(--accent)')+'<span style="min-width:0"><span class="n" style="display:block">'+title+'</span><span class="muted" style="display:block;font-size:12px">'+sub+'</span></span></span>'+
@@ -829,7 +846,7 @@ function acctSheet(){
   return '<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Account"><div class="grab"></div><h3>'+(s.id?'Edit account':'New account')+'</h3>'+
     '<div class="seg" role="group" aria-label="Account type"><button type="button" class="'+(s.atype==='asset'?'on':'')+'" data-act="atype" data-t="asset">Asset</button><button type="button" class="'+(liab?'on':'')+'" data-act="atype" data-t="liability">Liability</button><button type="button" class="'+(s.atype==='saving'?'on':'')+'" data-act="atype" data-t="saving">Savings</button></div>'+
     '<div class="field"><label class="label" for="a-name">Name</label><input id="a-name" data-autofocus data-bind="sheet.name" value="'+esc(s.name)+'" placeholder="'+(liab?'Credit card, loan':'Cash, bank, wallet')+'"></div>'+
-    '<div class="field"><label class="label" for="a-open">'+(liab?(s.id?'Opening amount owed (₹)':'Amount owed today (₹)'):(s.id?'Opening balance (₹)':'Balance today (₹)'))+'</label><input id="a-open" data-bind="sheet.open" inputmode="decimal" value="'+esc(s.open)+'" placeholder="0"></div>'+
+    (s.atype==='saving'&&!s.id?'<p class="muted" style="margin:0;font-size:12.5px">After you save, you choose how much to move in. That amount is removed from your main account.</p>':'<div class="field"><label class="label" for="a-open">'+(liab?(s.id?'Opening amount owed (₹)':'Amount owed today (₹)'):(s.id?'Opening balance (₹)':'Balance today (₹)'))+'</label><input id="a-open" data-bind="sheet.open" inputmode="decimal" value="'+esc(s.open)+'" placeholder="0"></div>')+
     '<p class="err" id="sheet-err" role="alert"></p>'+
     '<div class="actions"><button class="btn" data-act="saveacct">Save</button>'+(s.id?'<button class="btn danger" data-act="delacct">'+(V.confirm==='delacct'?'Tap again to delete':'Delete')+'</button>':'')+'</div></div>';
 }
@@ -977,7 +994,7 @@ function budgetSheet(){
     '<p class="muted" style="margin:0;font-size:12.5px">The most you want to spend on this category each month. Leave it empty or 0 to remove the limit.</p><p class="err" id="sheet-err" role="alert"></p>'+
     '<div class="actions"><button class="btn" data-act="savebudget">Save</button></div></div>';
 }
-function sheetHTML(){if(!V.sheet)return '';var k=V.sheet.kind;return k==='tx'?txSheet():k==='acct'?acctSheet():k==='loan'?loanSheet():k==='person'?personSheet():k==='budget'?budgetSheet():k==='rule'?ruleSheet():groupSheet();}
+function sheetHTML(){if(!V.sheet)return '';var k=V.sheet.kind;return k==='tx'?txSheet():k==='acct'?acctSheet():k==='loan'?loanSheet():k==='person'?personSheet():k==='budget'?budgetSheet():k==='rule'?ruleSheet():k==='sav'?savSheet():groupSheet();}
 
 /* ---------- render ---------- */
 function renderApp(){
@@ -1056,8 +1073,16 @@ var A={
   togsearch:function(){V.searchOpen=!V.searchOpen;if(!V.searchOpen)V.q='';renderApp();if(V.searchOpen){var q=document.getElementById('q');if(q)q.focus();}},
   togsav:function(){V.showSav=!V.showSav;renderApp();},
   savenew:function(){V.sheet={kind:'acct',id:null,atype:'saving',name:'Savings',open:''};V.confirm=null;renderSheet();},
-  tosave:function(){var sa=S.accounts.filter(function(a){return a.saving;})[0],fr=S.accounts.filter(function(a){return !a.saving;})[0];if(!sa||!fr)return;openTx(null);V.sheet.type='transfer';V.sheet.acc=fr.id;V.sheet.to=sa.id;V.sheet.noFocus=true;renderSheet();},
-  fromsave:function(){var sa=S.accounts.filter(function(a){return a.saving;})[0],to=S.accounts.filter(function(a){return !a.saving;})[0];if(!sa||!to)return;openTx(null);V.sheet.type='transfer';V.sheet.acc=sa.id;V.sheet.to=to.id;V.sheet.noFocus=true;renderSheet();},
+  tosave:function(){savOpen('in');},
+  fromsave:function(){savOpen('out');},
+  savacc:function(el){V.sheet.acc=el.dataset.id;V.sheet.noFocus=true;renderSheet();},
+  savesav:function(){
+    var s=V.sheet,amt=num(s.amount),sa=S.accounts.filter(function(a){return a.saving;})[0];
+    if(!sa)return err('Create a savings account first.');
+    if(!(amt>0))return err('Enter an amount above zero.');
+    var rec={id:uid(),type:'transfer',amount:round2(amt),cat:null,acc:s.dir==='in'?s.acc:sa.id,to:s.dir==='in'?sa.id:s.acc,date:today(),note:''};
+    S.prefs=S.prefs||{};S.prefs.savacc=s.acc;S.tx.push(rec);save();closeSheet();renderApp();toast(s.dir==='in'?'Moved to savings. It is removed from your main balance.':'Taken out of savings and added back.');
+  },
   goloans:function(){V.tab='split';V.pTab='udhar';V.splitOpen=null;renderApp();window.scrollTo(0,0);},
   key:function(el){
     var s=V.sheet,k=el.dataset.k,a=s.amount||'';
@@ -1161,7 +1186,7 @@ var A={
   undo:function(){var f=V.undo;V.undo=null;toastHost.innerHTML='';if(f)f();},
   gobudget:function(){V.tab='reports';V.repTab='budget';renderApp();window.scrollTo(0,0);},
   goacc:function(){V.tab='reports';V.repTab='accounts';renderApp();window.scrollTo(0,0);},
-  backupnow:function(){V.tab='more';renderApp();window.scrollTo(0,0);A.backup();},
+  backupnow:function(){V.tab='more';renderApp();window.scrollTo(0,0);A.backupfile();},
   budgetnew:function(){V.sheet={kind:'budget',cat:S.cats.expense[0],amount:String(S.budgets[S.cats.expense[0]]||'')};V.confirm=null;renderSheet();},
   budgetedit:function(el){var c=el.dataset.c;V.sheet={kind:'budget',cat:c,amount:String(S.budgets[c]||'')};V.confirm=null;renderSheet();},
   savebudget:function(){
@@ -1182,10 +1207,11 @@ var A={
     var s=V.sheet,n=(s.name||'').trim(),o=s.open===''?0:num(s.open);
     if(!n)return err('Give the account a name.');
     if(isNaN(o))return err('Enter the amount as a number.');
-    var sav=s.atype==='saving',val=s.atype==='liability'?-Math.abs(o):Math.abs(o);
+    var sav=s.atype==='saving',val=s.atype==='liability'?-Math.abs(o):Math.abs(o);if(sav&&!s.id)val=0;
     if(s.id){var a=S.accounts.filter(function(x){return x.id===s.id;})[0];a.name=n;a.type=sav?'asset':s.atype;a.saving=sav;a.open=val;}
     else S.accounts.push({id:uid(),name:n,type:sav?'asset':s.atype,saving:sav,open:val});
     save();closeSheet();renderApp();toast('Account saved');
+    if(sav&&!s.id)savOpen('in');
   },
   delacct:function(){
     var id=V.sheet.id;
@@ -1198,14 +1224,20 @@ var A={
   clearsample:function(){S=blank();save();V.day=null;renderApp();toast('Examples cleared. Start adding your own.');},
   backup:function(){
     S.lastBackup=today();save();
-    var t=JSON.stringify(S),b=document.getElementById('bk');b.value=t;b.select();
-    try{navigator.clipboard.writeText(t).then(function(){toast('Backup copied');},function(){toast('Select the text and copy it');});}catch(e){toast('Select the text and copy it');}
+    packText(JSON.stringify(S,function(k,v){return v===null?undefined:v;})).then(function(t){
+      var b=document.getElementById('bk');if(b){b.value=t;b.select();}
+      try{navigator.clipboard.writeText(t).then(function(){toast('Backup copied');},function(){toast('Select the text and copy it');});}catch(e){toast('Select the text and copy it');}
+    });
   },
-  restore:function(){
-    var t=document.getElementById('rs').value.trim();if(!t)return toast('Paste a backup first');
-    try{var d=JSON.parse(t);if(!d||!d.accounts||!d.tx)throw 0;d.cats=d.cats||JSON.parse(JSON.stringify(DEF_CATS));d.splits=d.splits||[];d.loans=d.loans||[];d.budgets=d.budgets||{};d.lastBackup=d.lastBackup||'';d.recurring=d.recurring||[];S=d;save();renderApp();toast('Backup restored');}
-    catch(e){toast('That is not a valid backup');}
-  },
+  restore:function(){var t=document.getElementById('rs').value.trim();if(!t)return toast('Paste a backup first');doRestore(t);},
+  backupfile:function(){makeBackupFile().then(function(f){
+    try{var u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},3000);toast('Backup file saved in your Downloads');}
+    catch(e){toast('Could not save the file. Try Share backup.');}
+  });},
+  backupshare:function(){makeBackupFile().then(function(f){
+    if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'PaisaTracker backup'}).then(function(){toast('Backup shared');},function(){});}
+    else A.backupfile();
+  });},
   clearall:function(){
     if(V.confirm!=='clearall'){V.confirm='clearall';renderApp();return;}
     S=blank();save();V.confirm=null;V.day=null;V.splitOpen=null;renderApp();toast('All data erased');
@@ -1302,6 +1334,28 @@ var A={
     V.tab='home';openTx(null);V.sheet.amount=String(round2(c.share.You||0));V.sheet.note=g.name;V.sheet.cat=S.cats.expense.indexOf('Food')>=0?'Food':null;V.sheet.acc=first;renderApp();renderSheet();
   }
 };
+/* ---------- compact backup text ---------- */
+function toB64(u){var r='';for(var i=0;i<u.length;i+=8192)r+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(r).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function fromB64(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var r=atob(t),u=new Uint8Array(r.length);for(var i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u;}
+function packText(json){
+  if(typeof CompressionStream==='undefined')return Promise.resolve(json);
+  var cs=new CompressionStream('deflate'),w=cs.writable.getWriter();w.write(new TextEncoder().encode(json));w.close();
+  return new Response(cs.readable).arrayBuffer().then(function(buf){return 'PT1.'+toB64(new Uint8Array(buf));});
+}
+function unpackText(t){
+  if(t.indexOf('PT1.')!==0)return Promise.resolve(t);
+  var ds=new DecompressionStream('deflate'),w=ds.writable.getWriter();w.write(fromB64(t.slice(4).replace(/\s+/g,'')));w.close();
+  return new Response(ds.readable).text();
+}
+function makeBackupFile(){
+  S.lastBackup=today();save();
+  return packText(JSON.stringify(S,function(k,v){return v===null?undefined:v;})).then(function(t){return new File([t],'paisa-backup-'+today()+'.txt',{type:'text/plain'});});
+}
+function doRestore(t){
+  unpackText(t.trim()).then(function(j){
+    var d=JSON.parse(j);if(!d||!d.accounts||!d.tx)throw 0;d.cats=d.cats||JSON.parse(JSON.stringify(DEF_CATS));d.splits=d.splits||[];d.loans=d.loans||[];d.budgets=d.budgets||{};d.lastBackup=d.lastBackup||'';d.recurring=d.recurring||[];S=d;save();renderApp();toast('Backup restored');
+  }).catch(function(){toast('That is not a valid backup');});
+}
 function curGroup(){return S.splits.filter(function(x){return x.id===V.splitOpen;})[0];}
 
 document.addEventListener('click',function(e){
@@ -1310,6 +1364,7 @@ document.addEventListener('click',function(e){
 });
 function onBind(e){
   var el=e.target;if(!el.dataset)return;
+  if(el.id==='rfile'){var f=el.files&&el.files[0];if(f){var r=new FileReader();r.onload=function(){doRestore(String(r.result||''));};r.readAsText(f);}el.value='';return;}
   if(el.dataset.mpick!==undefined){if(e.type==='change'){V.month=el.value;V.day=null;renderApp();}return;}
   if(el.dataset.q!==undefined){V.q=el.value;refreshList();return;}
   if(el.id==='b-cat'&&e.type==='change'){V.sheet.cat=el.value;V.sheet.amount=String(S.budgets[el.value]||'');V.sheet.noFocus=true;renderSheet();return;}
