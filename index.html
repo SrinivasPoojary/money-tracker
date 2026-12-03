@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#2B47D6">
+<meta name="theme-color" content="#0D7D74">
 <title>Paisa Tracker</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -82,6 +82,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .btn.sm{min-height:32px;padding:0 12px;font-size:12.5px;border-radius:10px}
 .btn.block{width:100%}
 .hero .big{font-family:var(--f-display);font-weight:800;font-size:38px;letter-spacing:-.02em;line-height:1.1;margin:4px 0 6px}
+.herotog{margin-top:12px;background:rgba(255,255,255,.16);color:var(--hero-ink);border:0}
 .hero .sub{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px}
 .monthbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .monthbar .m{font-family:var(--f-display);font-weight:600;font-size:17px}
@@ -389,10 +390,11 @@ function flowEvents(){
   loanEvents().forEach(function(e){if(isVis(e.acc))out.push({date:e.date,kind:'loan',amt:e.sign*e.amt});});
   return out;
 }
+function zeroMode(){return !(S.prefs&&S.prefs.carry);}
 function monthFlow(mk){
   var open=0,f={income:0,expense:0,saved:0,loan:0},first=mk+'-01',last=mk+'-31';
-  S.accounts.forEach(function(a){if(!a.saving)open+=a.open;});
-  flowEvents().forEach(function(e){if(e.date<first)open+=e.amt;else if(e.date<=last)f[e.kind]+=e.amt;});
+  if(!zeroMode())S.accounts.forEach(function(a){if(!a.saving)open+=a.open;});
+  flowEvents().forEach(function(e){if(e.date<first){if(!zeroMode())open+=e.amt;}else if(e.date<=last)f[e.kind]+=e.amt;});
   return {open:open,income:f.income,expense:f.expense,saved:f.saved,loan:f.loan,close:open+f.income+f.expense+f.saved+f.loan};
 }
 function sv(n){return V.showSav?money(n):'\u20B9 \u2022\u2022\u2022\u2022';}
@@ -445,10 +447,10 @@ function netSeries(mk){
   if(mk>nowMk)return null;
   var last=(mk===nowMk)?new Date().getDate():new Date(p[0],p[1],0).getDate();
   var delta={},base=0,first=mk+'-01';
-  S.accounts.forEach(function(a){if(!a.saving)base+=a.open;});
+  if(!zeroMode())S.accounts.forEach(function(a){if(!a.saving)base+=a.open;});
   function add(d,v){delta[d]=(delta[d]||0)+v;}
   flowEvents().forEach(function(e){add(e.date,e.amt);});
-  var run=base;Object.keys(delta).forEach(function(d){if(d<first)run+=delta[d];});
+  var run=base;Object.keys(delta).forEach(function(d){if(d<first&&!zeroMode())run+=delta[d];});
   var start=run,pts=[];
   for(var d=1;d<=last;d++){run+=delta[mk+'-'+pad(d)]||0;pts.push(run);}
   return {start:start,pts:pts};
@@ -503,13 +505,19 @@ function rHome(){
   }
   var attn=att.length?'<div class="card attn"><div class="sumrows">'+att.map(function(x){return '<div class="sumline">'+catIcon(x.ic,x.c||'var(--accent)')+'<div><p>'+x.h+'</p><button class="btn sm '+x.k+'" data-act="'+x.a+'">'+x.b+'</button></div></div>';}).join('')+'</div></div>':'';
   var search=V.searchOpen?'<div class="card" style="padding:12px 14px"><div class="field"><label class="label" for="q">Search all records</label><input id="q" type="search" data-q="1" value="'+esc(V.q)+'" placeholder="Name, category, account or amount" autocomplete="off"></div></div>':'';
+  var F=monthFlow(mk),zero=zeroMode(),big=zero?F.close:T.net,mname=MONTHS[m-1];
   var pills=S.accounts.filter(function(a){return !a.saving;}).map(function(a){var v=T.b[a.id];return '<button class="pill" data-act="goacc"><span class="pn">'+esc(a.name)+'</span><span class="pv num '+(v<0?'exp':'')+'">'+money(v)+'</span></button>';}).join('');
-  var hero='<div class="card hero"><div class="label">Total balance</div><div class="big num '+(T.net<0?'exp':'')+'">'+money(T.net)+'</div><div class="sub num"><span>Assets '+money(T.assets)+'</span><span>Owed '+money(T.owed)+'</span>'+(LT.recv>0?'<span>Loans to receive '+money(LT.recv)+'</span>':'')+'</div><div class="accs">'+pills+'</div>'+sparkHTML(mk)+'</div>';
-  var stats='<div class="stats"><div class="stat"><div class="label">Income</div><div class="v inc num">'+money(inc)+'</div></div><div class="stat"><div class="label">Expense</div><div class="v exp num">'+money(exp)+'</div></div><div class="stat"><div class="label">Income \u2212 expense</div><div class="v num '+(inc-exp<0?'exp':'')+'">'+money(inc-exp)+'</div></div></div>';
-  var calCard='<div class="card"><div class="cal'+(V.calOpen?'':' wk')+'">'+cal+'</div><div class="calfoot"><button class="btn ghost sm" data-act="togcal">'+(V.calOpen?'Show week only':'Show full month')+'</button></div></div>';
+  var det='';
+  if(V.homeMore){
+    det='<div class="sub num" style="margin-top:12px">'+(zero?'<span>Money you have now '+money(T.net)+'</span>':'')+'<span>Assets '+money(T.assets)+'</span><span>Owed '+money(T.owed)+'</span>'+(LT.recv>0?'<span>Loans to receive '+money(LT.recv)+'</span>':'')+'</div><div class="accs">'+pills+'</div>'+sparkHTML(mk);
+  }
+  var hero='<div class="card hero"><div class="label">'+(zero?esc(mname)+' balance':'Total balance')+'</div><div class="big num '+(big<0?'exp':'')+'">'+money(big)+'</div><div class="sub num"><span>Income '+money(inc)+'</span><span>Expense '+money(exp)+'</span></div>'+det+
+    '<button class="btn ghost sm herotog" data-act="togmore" aria-expanded="'+(!!V.homeMore)+'">'+(V.homeMore?'Hide details':'Show details')+'</button></div>';
+  var more=V.homeMore?flowCard(mk):'';
+  var calCard=V.calOpen?'<div class="card"><div class="cal">'+cal+'</div><div class="calfoot"><button class="btn ghost sm" data-act="togcal">Close calendar</button></div></div>':'<div class="calfoot" style="margin:0 0 12px"><button class="btn ghost sm" data-act="togcal">Open calendar</button></div>';
   var rb=recordsBlock(),searching=!!(V.q||'').trim(),dayLbl=sel?(sel===td?'Today':fmtDay(sel)):'Today';
   var recCard='<div class="card"><div class="seg" id="recseg" role="group" aria-label="Records shown" style="margin-bottom:12px"'+(searching?' hidden':'')+'><button class="'+(sel?'on':'')+'" data-act="viewday">'+esc(dayLbl)+'</button><button class="'+(sel?'':'on')+'" data-act="viewmonth">Whole month</button></div><h2 id="rtitle">'+esc(rb.title)+'</h2><div class="rows" id="reclist">'+rb.html+'</div></div>';
-  return search+attn+hero+monthBar()+flowCard(mk)+stats+calCard+recCard;
+  return search+attn+hero+monthBar()+more+calCard+recCard;
 }
 function flowCard(mk){
   var F=monthFlow(mk),d=F.close-F.open,has=F.income||F.expense||F.saved||F.loan;
@@ -517,7 +525,7 @@ function flowCard(mk){
   function line(l,v,cls,masked){return '<div class="fl"><span>'+l+'</span><b class="num '+cls+'">'+(masked?sv(v):(v>0?'+':v<0?'\u2212':'')+'\u20B9'+inr(v))+'</b></div>';}
   var hasSav=S.accounts.some(function(a){return a.saving;});
   return '<div class="card"><h2>How your money moved in '+esc(MONTHS[+mk.split('-')[1]-1])+'</h2>'+
-    '<div class="fl"><span>Start of month</span><b class="num">'+money(F.open)+'</b></div>'+
+    '<div class="fl"><span>Start of month'+(zeroMode()?' (starts at zero)':'')+'</span><b class="num">'+money(F.open)+'</b></div>'+
     line('Income',F.income,'inc')+line('Expenses',F.expense,'exp')+
     (F.loan?line('Loans given or received',F.loan,F.loan<0?'exp':'inc'):'')+
     (F.saved?line(F.saved<0?'Moved to savings':'Taken from savings',F.saved,'',true):'')+
@@ -691,7 +699,8 @@ function moreRow(ic,title,sub,act){
     chev.r.replace('<svg','<svg style="width:18px;height:18px;flex:none;stroke:var(--ink2);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"')+'</button>';
 }
 function rMore(){
-  return repeatsCard()+passCard()+csvCard()+dataCard()+
+  var z=zeroMode();
+  return '<div class="card"><h2>Monthly balance</h2><div class="seg" role="group" aria-label="Monthly balance"><button class="'+(z?'on':'')+'" data-act="setcarry" data-v="zero">Start each month at \u20B90</button><button class="'+(z?'':'on')+'" data-act="setcarry" data-v="carry">Carry money forward</button></div></div>'+repeatsCard()+passCard()+csvCard()+dataCard()+
     '<p class="muted" style="margin:0;text-align:center;font-size:12.5px">PaisaTracker, version 2</p>';
 }
 /* ---------- split ---------- */
@@ -813,8 +822,9 @@ function txSheet(){
   var td=today(),yd=ymd(new Date(n.getFullYear(),n.getMonth(),n.getDate()-1));
   var seg=['expense','income','transfer'].map(function(t){return '<button type="button" class="'+{expense:'e',income:'i',transfer:'t'}[t]+(s.type===t?' on':'')+'" data-act="type" data-t="'+t+'" aria-pressed="'+(s.type===t)+'">'+t.charAt(0).toUpperCase()+t.slice(1)+'</button>';}).join('');
   var rec='';
-  if(!s.id&&s.recents&&s.recents.length){
-    rec='<div class="field"><span class="label">Recent</span><div class="recent">'+s.recents.map(function(t,i){
+  var rl=(s.recents||[]).map(function(t,i){return {t:t,i:i};}).filter(function(x){return x.t.type===s.type;});
+  if(!s.id&&rl.length){
+    rec='<div class="field"><span class="label">Recent</span><div class="recent">'+rl.map(function(x){var t=x.t,i=x.i;
       var lbl=t.type==='transfer'?'Transfer':(t.note||t.cat),ico=t.type==='transfer'?catIcon('Transfer','var(--accent)',24):catIcon(t.cat,catColor(t.cat),24);
       return '<button type="button" class="rchip" data-act="recent" data-i="'+i+'">'+ico+'<span>'+esc(lbl)+' '+money(t.amount)+'</span></button>';
     }).join('')+'</div></div>';
@@ -831,13 +841,13 @@ function txSheet(){
   var accs=isT?'<div class="field"><span class="label">From</span>'+accChips(s.acc,'accsel',true)+'</div><div class="field"><span class="label">To</span>'+accChips(s.to,'accto',true)+'</div>'
     :'<div class="field"><span class="label">'+(s.type==='income'?'Received in':'Paid from')+'</span>'+accChips(s.acc,'accsel')+'</div>';
   var showDate=s.showDate||(s.date!==td&&s.date!==yd);
+  var moreOpen=s.more||showDate||s.repeat;
   var date='<div class="field"><span class="label">Date</span><div class="chips"><button type="button" class="chip'+(s.date===td?' on':'')+'" data-act="dateset" data-v="today">Today</button><button type="button" class="chip'+(s.date===yd?' on':'')+'" data-act="dateset" data-v="yest">Yesterday</button><button type="button" class="chip'+(showDate?' on':'')+'" data-act="dateset" data-v="pick">Pick a date</button></div>'+
     (showDate?'<input id="f-date" type="date" aria-label="Date" data-bind="sheet.date" value="'+esc(s.date)+'" style="margin-top:8px">':'')+'</div>';
   return '<div class="scrim" data-act="closesheet"></div><div class="sheet tx" role="dialog" aria-modal="true" aria-label="'+(s.id?'Edit record':'Add record')+'"><div class="grab"></div>'+
     '<div class="seg" role="group" aria-label="Record type">'+seg+'</div>'+rec+amt+cats+accs+
     '<div class="field"><label class="label" for="f-note">'+(s.type==='expense'?'Spent at':s.type==='income'?'Received from':'Note')+'</label><input id="f-note" data-bind="sheet.note" value="'+esc(s.note)+'" placeholder="'+(s.type==='expense'?'Swiggy, D-Mart, petrol pump':s.type==='income'?'Company, client, friend':'Optional')+'"></div>'+
-    date+
-    (s.id?'':'<div class="field"><button type="button" class="chip'+(s.repeat?' on':'')+'" data-act="togrepeat" aria-pressed="'+(!!s.repeat)+'" style="align-self:flex-start">'+(s.repeat?'✓ ':'')+'Repeat every month</button>'+(s.repeat?'<span class="muted" style="font-size:12.5px">Added again on the same day of every month, starting next month. Short months use the last day.</span>':'')+'</div>')+
+    (moreOpen?date+(s.id?'':'<div class="field"><button type="button" class="chip'+(s.repeat?' on':'')+'" data-act="togrepeat" aria-pressed="'+(!!s.repeat)+'" style="align-self:flex-start">'+(s.repeat?'✓ ':'')+'Repeat every month</button>'+(s.repeat?'<span class="muted" style="font-size:12.5px">Added again on the same day of every month, starting next month. Short months use the last day.</span>':'')+'</div>'):'<div class="field"><button type="button" class="chip" data-act="togopt" aria-expanded="false" style="align-self:flex-start">More options: date and repeat</button></div>')+
     '<p class="err" id="sheet-err" role="alert"></p>'+
     '<div class="sticky-actions"><button class="btn" data-act="savetx">'+(s.id?'Save changes':'Save')+'</button>'+(s.id?'<button class="btn danger" data-act="deltx">'+(V.confirm==='deltx'?'Tap again to delete':'Delete')+'</button>':'')+'</div></div>';
 }
@@ -1069,6 +1079,9 @@ var A={
   pickday:function(el){var d=el.dataset.d;if(d.slice(0,7)!==V.month)V.month=d.slice(0,7);V.day=d;V.homeView='day';V.q='';renderApp();},
   viewday:function(){V.homeView='day';if(V.day&&V.day.slice(0,7)!==V.month)V.day=null;renderApp();},
   viewmonth:function(){V.homeView='month';V.day=null;renderApp();},
+  togmore:function(){V.homeMore=!V.homeMore;renderApp();},
+  togopt:function(){V.sheet.more=!V.sheet.more;V.sheet.noFocus=true;renderSheet();},
+  setcarry:function(el){S.prefs=S.prefs||{};S.prefs.carry=el.dataset.v==='carry';save();renderApp();toast(S.prefs.carry?'Each month now carries money forward':'Each month now starts at \u20B90');},
   togcal:function(){V.calOpen=!V.calOpen;renderApp();},
   togsearch:function(){V.searchOpen=!V.searchOpen;if(!V.searchOpen)V.q='';renderApp();if(V.searchOpen){var q=document.getElementById('q');if(q)q.focus();}},
   togsav:function(){V.showSav=!V.showSav;renderApp();},
