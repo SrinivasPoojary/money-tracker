@@ -510,15 +510,23 @@ function rHome(){
   var pills=S.accounts.filter(function(a){return !a.saving;}).map(function(a){var v=T.b[a.id];return '<button class="pill" data-act="goacc"><span class="pn">'+esc(a.name)+'</span><span class="pv num '+(v<0?'exp':'')+'">'+money(v)+'</span></button>';}).join('');
   var det='';
   if(V.homeMore){
-    det='<div class="sub num" style="margin-top:12px">'+(zero?'<span>Money you have now '+money(T.net)+'</span>':'')+'<span>Assets '+money(T.assets)+'</span><span>Owed '+money(T.owed)+'</span>'+(LT.recv>0?'<span>Loans to receive '+money(LT.recv)+'</span>':'')+'</div><div class="accs">'+pills+'</div>'+sparkHTML(mk);
+    det='<div class="accs">'+pills+'</div>'+sparkHTML(mk);
   }
-  var hero='<div class="card hero"><div class="label">'+(zero?esc(mname)+' balance':'Total balance')+'</div><div class="big num '+(big<0?'exp':'')+'">'+money(big)+'</div>'+det+
+  var hero='<div class="card hero"><div class="label">'+(zero?esc(mname)+' balance':'Total balance')+'</div><div class="big num '+(big<0?'exp':'')+'">'+money(big)+'</div><div class="sub num"><span>Income '+money(inc)+'</span><span>Expense '+money(exp)+'</span></div>'+det+
     '<button class="btn ghost sm herotog" data-act="togmore" aria-expanded="'+(!!V.homeMore)+'">'+(V.homeMore?'Hide details':'Show details')+'</button></div>';
   var more=V.homeMore?flowCard(mk):'';
   var calCard=V.calOpen?'<div class="card"><div class="cal">'+cal+'</div><div class="calfoot"><button class="btn ghost sm" data-act="togcal">Close calendar</button></div></div>':'<div class="calfoot" style="margin:0 0 12px"><button class="btn ghost sm" data-act="togcal">Open calendar</button></div>';
   var rb=recordsBlock(),searching=!!(V.q||'').trim(),dayLbl=sel?(sel===td?'Today':fmtDay(sel)):'Today';
   var recCard='<div class="card"><div class="seg" id="recseg" role="group" aria-label="Records shown" style="margin-bottom:12px"'+(searching?' hidden':'')+'><button class="'+(sel?'on':'')+'" data-act="viewday">'+esc(dayLbl)+'</button><button class="'+(sel?'':'on')+'" data-act="viewmonth">Whole month</button></div><h2 id="rtitle">'+esc(rb.title)+'</h2><div class="rows" id="reclist">'+rb.html+'</div></div>';
-  return search+attn+hero+monthBar()+catCard(tx)+more+calCard+recCard;
+  return search+attn+hero+savHomeCard()+monthBar()+catCard(tx)+more+calCard+recCard;
+}
+function savHomeCard(){
+  var has=S.accounts.some(function(a){return a.saving;}),amt=has?totals().saved:0,pin=!!getPin();
+  var body=V.showSav
+    ?'<div class="big num" style="font-size:30px;margin:2px 0 8px">'+money(amt)+'</div><button class="btn ghost sm" data-act="togsav">Hide</button>'
+    :'<div class="big num" style="font-size:30px;margin:2px 0 8px;letter-spacing:2px">\u20B9 \u2022\u2022\u2022\u2022</div><button class="btn sm" data-act="togsav">'+(pin?'Unlock with passcode':'Set a passcode to open')+'</button>';
+  return '<div class="card"><div class="label" style="display:flex;align-items:center;gap:8px">'+catIcon('Investment','var(--accent)',24)+'<span>Savings balance</span></div>'+body+
+    '<p class="muted" style="margin:10px 0 0;font-size:12.5px">Kept apart from the balance above. Add to it from the + button, then Savings.</p></div>';
 }
 function catCard(tx){
   function block(title,type,total,cls){
@@ -1009,6 +1017,8 @@ function passCard(){
   return '<div class="card"><h2>Passcode</h2>'+
     (on?'<div class="actions"><button class="btn ghost" data-act="pinchange">Change passcode</button><button class="btn danger" data-act="pinremove">Remove passcode</button></div>':'<button class="btn block" data-act="pinset">Set passcode</button>')+'</div>';
 }
+function askSav(){openLock(getPin()?'verify':'set1','showsav');}
+function revealSav(){V.showSav=true;renderApp();if(V.sheet){V.sheet.noFocus=true;renderSheet();}}
 function openLock(mode,then){L={mode:mode,then:then||'',entry:'',first:'',msg:'',confirm:false};renderLock();}
 function renderLock(){
   if(!L){lockHost.innerHTML='';return;}
@@ -1032,13 +1042,14 @@ function lockDone(){
   if(m==='unlock'||m==='verify'){
     if(pinHash(e)!==getPin()){L.entry='';L.msg='Wrong passcode. Try again.';renderLock();return;}
     if(m==='unlock'){L=null;markSeen();renderLock();return;}
+    if(L.then==='showsav'){L=null;renderLock();revealSav();return;}
     if(L.then==='remove'){setPin('');L=null;renderLock();renderApp();toast('Passcode removed');return;}
     L.mode='set1';L.entry='';L.msg='';renderLock();return;
   }
   if(m==='set1'){L.first=e;L.entry='';L.mode='set2';L.msg='';renderLock();return;}
   if(m==='set2'){
     if(e!==L.first){L.mode='set1';L.entry='';L.first='';L.msg='Those did not match. Start again.';renderLock();return;}
-    setPin(e);L=null;renderLock();renderApp();toast('Passcode is on');
+    var tn=L.then;setPin(e);L=null;renderLock();renderApp();toast('Passcode is on');if(tn==='showsav')revealSav();
   }
 }
 function budgetSheet(){
@@ -1141,7 +1152,7 @@ var A={
   setcarry:function(el){S.prefs=S.prefs||{};S.prefs.carry=el.dataset.v==='carry';save();renderApp();toast(S.prefs.carry?'Each month now carries money forward':'Each month now starts at \u20B90');},
   togcal:function(){V.calOpen=!V.calOpen;renderApp();},
   togsearch:function(){V.searchOpen=!V.searchOpen;if(!V.searchOpen)V.q='';renderApp();if(V.searchOpen){var q=document.getElementById('q');if(q)q.focus();}},
-  togsav:function(){V.showSav=!V.showSav;renderApp();},
+  togsav:function(){if(V.showSav){V.showSav=false;renderApp();}else askSav();},
   savenew:function(){V.sheet={kind:'acct',id:null,atype:'saving',name:'Savings',open:''};V.confirm=null;renderSheet();},
   tosave:function(){savOpen('in');},
   fromsave:function(){savOpen('out');},
@@ -1215,7 +1226,7 @@ var A={
     toast('Record deleted',function(){if(rec)S.tx.push(rec);save();renderApp();toast('Record restored');});
   },
   sdir:function(el){V.sheet.sdir=el.dataset.v;V.sheet.noFocus=true;renderSheet();},
-  togsavs:function(){V.showSav=!V.showSav;V.sheet.noFocus=true;renderSheet();},
+  togsavs:function(){if(V.showSav){V.showSav=false;V.sheet.noFocus=true;renderSheet();}else askSav();},
   togrepeat:function(){V.sheet.repeat=!V.sheet.repeat;V.sheet.noFocus=true;renderSheet();},
   repeatnew:function(){V.tab='home';V.sheet=null;openTx(null);V.sheet.repeat=true;V.sheet.noFocus=false;renderSheet();},
   ruleedit:function(el){
